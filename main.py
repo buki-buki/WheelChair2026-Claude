@@ -20,13 +20,29 @@ from gamepad_input import GamepadInput
 from motor import Wheel
 
 
+def _make_encoders():
+  """SPEED-OUT からの回転数取得。失敗しても走行はできるようにする"""
+  if not config.ENCODER_ENABLED:
+    return None
+  try:
+    from encoder import ENCODER
+    enc_r = ENCODER(config.PIN_SPEED_R, ppr=config.ENCODER_PPR, gearRatio=config.GEAR_RATIO)
+    enc_l = ENCODER(config.PIN_SPEED_L, ppr=config.ENCODER_PPR, gearRatio=config.GEAR_RATIO)
+    return enc_r, enc_l
+  except Exception as e:
+    print("[encoder] 初期化に失敗したため、速度は出力%で表示します:", e)
+    return None
+
+
 def _raise_interrupt(signum, frame):
   raise KeyboardInterrupt
 
 
 def _print_status(hub: ControlHub):
   s = hub.get_status()
-  line = (f"[{MODE_NAME[Mode(s['mode'])]}] 速度 {s['speed_percent']:+6.1f}% "
+  speed = (f"{s['speed_kmh']:+5.2f}km/h" if s["speed_kmh"] is not None
+           else f"{s['speed_percent']:+6.1f}%")
+  line = (f"[{MODE_NAME[Mode(s['mode'])]}] 速度 {speed} "
           f"(右 {s['duty_right']:+6.1f} / 左 {s['duty_left']:+6.1f}) "
           f"pad:{'○' if s['gamepad_connected'] else '×'} "
           f"tab:{'○' if s['tablet_connected'] else '×'}")
@@ -50,8 +66,10 @@ def main():
   left = Wheel("left", config.PIN_STARTSTOP_L, config.PIN_RUNBRAKE_L,
                config.PIN_DIR_L, config.PIN_PWM_L)
 
+  encoders = _make_encoders()
+
   hub = ControlHub()
-  loop = ControlLoop(hub, right, left)
+  loop = ControlLoop(hub, right, left, encoders)
   gamepad_in = GamepadInput(hub)
 
   loop.start()
@@ -77,6 +95,9 @@ def main():
     right.close()
     left.close()
     gamepad_in.close()
+    if encoders:
+      for enc in encoders:
+        enc.close()
     GPIO.cleanup()
     print("Exit")
 

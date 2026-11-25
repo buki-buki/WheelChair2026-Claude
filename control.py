@@ -7,6 +7,7 @@
 安全のための判断（ウォッチドッグ、中立待ち、モード切替）はすべて ControlHub に集める。
 """
 
+import math
 import threading
 import time
 from enum import Enum
@@ -49,6 +50,7 @@ class ControlHub:
     self._pending = None
 
     self._duty = (0.0, 0.0)  # 実際の出力（右, 左）
+    self._speed = None       # エンコーダから求めた車速 [km/h]（前進が正）。エンコーダなしは None
     self.fault = None
 
   # ================================================
@@ -143,9 +145,10 @@ class ControlHub:
         return 0.0, 0.0
       return mix(x, y)
 
-  def report_output(self, right: float, left: float):
+  def report_output(self, right: float, left: float, speed_kmh=None):
     with self._lock:
       self._duty = (right, left)
+      self._speed = speed_kmh
 
   def set_fault(self, msg: str):
     with self._lock:
@@ -172,6 +175,7 @@ class ControlHub:
         "duty_left": round(l, 1),
         # 前進方向の速度（Duty %）。左は取り付けが逆向きなので符号を反転して平均
         "speed_percent": round((r - l) / 2, 1),
+        "speed_kmh": None if self._speed is None else round(self._speed, 2),
         "tablet_connected": self._connected_locked(Mode.TABLET, now),
         "gamepad_connected": self._connected_locked(Mode.GAMEPAD, now),
         "fault": self.fault,
@@ -200,11 +204,13 @@ class ControlHub:
 class ControlLoop(threading.Thread):
   """一定周期で目標を読み、台形制御して出力するスレッド"""
 
-  def __init__(self, hub: ControlHub, right, left):
+  def __init__(self, hub: ControlHub, right, left, encoders=None):
+    """encoders: (右, 左) の ENCODER。None ならエンコーダなし"""
     super().__init__(name="ControlLoop", daemon=True)
     self.hub = hub
     self.right = right
     self.left = left
+    self.encoders = encoders
     self._stop_event = threading.Event()
 
   def run(self):
@@ -220,7 +226,7 @@ class ControlLoop(threading.Thread):
         r, l = self.hub.get_target()
         self.right.update(r, dt)
         self.left.update(l, dt)
-        self.hub.report_output(self.right.duty, self.left.duty)
+        self.hub.report_output(self.right.duty, self.left.duty, self._speed_kmh())
 
         next_time += period
         sleep = next_time - time.monotonic()
@@ -235,6 +241,16 @@ class ControlLoop(threading.Thread):
       # どんな終わり方でも必ず止める
       self.right.brake()
       self.left.brake()
+
+  def _speed_kmh(self):
+    if self.encoders is None:
+      return None
+    enc_r, enc_l = self.encoders
+    # 右は正転が前進、左は取り付けが逆なので逆転が前進
+    rpm_r = enc_r.getRPM() * self.right.direction_sign
+    rpm_l = -enc_l.getRPM() * self.left.direction_sign
+    rpm = (rpm_r + rpm_l) / 2
+    return rpm * math.pi * config.WHEEL_DIAMETER_M * 60 / 1000
 
   def stop(self):
     self._stop_event.set()

@@ -37,6 +37,15 @@ class Wheel:
     self._last_sign = 0      # 最後に回っていた向き（+1 / -1 / 0）
     self._stopped_at = time.monotonic()
 
+  @property
+  def direction_sign(self) -> int:
+    """今（または最後に）回っている向き。エンコーダの回転数に符号をつけるのに使う"""
+    if self.duty > 0:
+      return 1
+    if self.duty < 0:
+      return -1
+    return self._last_sign
+
   # ------------------------------------------------
   def brake(self):
     """即停止（RUN/BRAKE を OFF、Duty 0）"""
