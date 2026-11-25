@@ -18,6 +18,7 @@ import config
 from control import ControlHub, ControlLoop, MODE_NAME, Mode
 from gamepad_input import GamepadInput
 from motor import Wheel
+from web_server import WebServer
 
 
 def _make_encoders():
@@ -71,8 +72,10 @@ def main():
   hub = ControlHub()
   loop = ControlLoop(hub, right, left, encoders)
   gamepad_in = GamepadInput(hub)
+  web = WebServer(hub)
 
   loop.start()
+  web.start()
   last_print = 0.0
   try:
     while loop.is_alive():
@@ -92,6 +95,7 @@ def main():
   finally:
     loop.stop()
     loop.join(timeout=1.0)
+    web.stop()
     right.close()
     left.close()
     gamepad_in.close()

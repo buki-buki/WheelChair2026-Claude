@@ -109,6 +109,20 @@ class ControlHub:
       if self._pending is not None and self._pending[0] == source:
         self._pending = None
 
+  def emergency_stop(self, reason: str):
+    """停止ボタン：どのモードでも止める。再び動かすにはスティックを中立に戻す必要がある"""
+    with self._lock:
+      self._need_neutral = True
+      self._pending = None
+      self._stop_reason = reason
+
+  def require_neutral(self, source: Mode, reason: str):
+    """source が操作中なら、中立に戻るまで動かさない（操作端末の切替時など）"""
+    with self._lock:
+      if self.mode == source:
+        self._need_neutral = True
+        self._stop_reason = reason
+
   def has_pending(self, source: Mode) -> bool:
     with self._lock:
       self._expire_pending_locked(time.monotonic())
