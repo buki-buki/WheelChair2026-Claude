@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#111418">
+<title>車椅子操作</title>
+<style>
+  :root {
+    --bg: #111418;
+    --panel: #1b2027;
+    --line: #2c333d;
+    --text: #e9edf2;
+    --sub: #9aa4b1;
+    --accent: #3ea6ff;
+    --ok: #3ccf7a;
+    --warn: #ffb020;
+    --danger: #ff4d4f;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Noto Sans JP", sans-serif;
+    overflow: hidden; overscroll-behavior: none;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  body { display: grid; grid-template-rows: auto 1fr; }
+
+  /* ---------- 上部バー ---------- */
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 8px 14px;
+    background: var(--panel); border-bottom: 1px solid var(--line); min-height: 52px;
+  }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+    border-radius: 999px; background: #232a33; font-size: 15px; white-space: nowrap;
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); }
+  .dot.on { background: var(--ok); }
+  #banner {
+    flex: 1; text-align: center; font-size: 15px; color: var(--warn);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  header button {
+    background: #232a33; color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 12px; font-size: 14px;
+  }
+
+  /* ---------- 本体：左カメラ / 右操作（利き手で入れ替え） ---------- */
+  main { display: grid; grid-template-columns: 1fr minmax(380px, 42%); min-height: 0; }
+  body.left-hand main { grid-template-columns: minmax(380px, 42%) 1fr; }
+  body.left-hand #camera { order: 2; }
+
+  #camera {
+    position: relative; background: #000; display: flex; align-items: center; justify-content: center;
+    color: var(--sub); font-size: 18px; min-height: 0; overflow: hidden;
+  }
+  #camera img { width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); }
+  #camera .label {
+    position: absolute; top: 10px; left: 10px; padding: 4px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.55); font-size: 14px; color: #fff;
+  }
+
+  #control {
+    display: grid; grid-template-rows: auto 1fr auto; gap: 12px; padding: 14px;
+    background: var(--panel); border-left: 1px solid var(--line); min-height: 0;
+  }
+  body.left-hand #control { border-left: 0; border-right: 1px solid var(--line); }
+
+  /* 速度 */
+  #speed { display: flex; align-items: baseline; justify-content: center; gap: 10px; }
+  #speedValue { font-size: 64px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+  #speedUnit { font-size: 20px; color: var(--sub); }
+  #speedDir { font-size: 20px; min-width: 3em; }
+  #duty { text-align: center; color: var(--sub); font-size: 14px; font-variant-numeric: tabular-nums; }
+
+  /* ジョイスティック */
+  #padWrap { display: flex; align-items: center; justify-content: center; min-height: 0; }
+  #pad {
+    position: relative; width: min(100%, 100cqh, 460px); aspect-ratio: 1; border-radius: 50%;
+    background: radial-gradient(circle, #232a33 0 60%, #1e242c 61%);
+    border: 2px solid var(--line); container-type: size;
+  }
+  #padWrap { container-type: size; }
+  #pad::before, #pad::after {
+    content: ""; position: absolute; background: var(--line);
+  }
+  #pad::before { left: 50%; top: 8%; bottom: 8%; width: 2px; transform: translateX(-1px); }
+  #pad::after { top: 50%; left: 8%; right: 8%; height: 2px; transform: translateY(-1px); }
+  #knob {
+    position: absolute; left: 50%; top: 50%; width: 30%; height: 30%; border-radius: 50%;
+    transform: translate(-50%, -50%); background: var(--accent); z-index: 1;
+    box-shadow: 0 4px 16px rgba(0,0,0,.5);
+  }
+  #pad.active #knob { background: #6cbcff; }
+  #pad.disabled { opacity: .35; }
+  #pad.disabled #knob { background: #59636f; }
+  #padNote {
+    position: absolute; left: 0; right: 0; bottom: -4px; text-align: center; font-size: 13px; color: var(--sub);
+  }
+
+  /* 下段ボタン */
+  #buttons { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; }
+  .big {
+    position: relative; overflow: hidden; height: 76px; border-radius: 14px; border: 0;
+    font-size: 20px; font-weight: 700; color: #fff;
+  }
+  #modeBtn { background: #2d3642; }
+  #modeBtn .fill {
+    position: absolute; inset: 0; width: 0%; background: rgba(62,166,255,.45); pointer-events: none;
+  }
+  #modeBtn span { position: relative; }
+  #modeBtn small { display: block; font-size: 12px; font-weight: 400; color: var(--sub); }
+  #stopBtn { background: var(--danger); font-size: 26px; }
+  #stopBtn:active { filter: brightness(.85); }
+
+  /* 切替確認ダイアログ */
+  #dialog {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(0,0,0,.6); z-index: 10;
+  }
+  #dialog.show { display: flex; }
+  #dialog .box {
+    width: min(520px, 90vw); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 16px; padding: 24px; text-align: center;
+  }
+  #dialog h2 { margin: 0 0 8px; font-size: 24px; }
+  #dialog p { margin: 0 0 20px; color: var(--sub); font-size: 16px; }
+  #dialog .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  #confirmBtn { background: var(--accent); }
+  #cancelBtn { background: #3a4350; }
+
+  /* お知らせ */
+  #toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    background: #2d3642; padding: 12px 20px; border-radius: 10px; font-size: 16px;
+    opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; max-width: 90vw;
+  }
+  #toast.show { opacity: 1; }
+  #toast.ng { background: #5a2a2c; }
+
+  /* 縦向きのとき */
+  @media (orientation: portrait) {
+    main, body.left-hand main { grid-template-columns: 1fr; grid-template-rows: 38% 1fr; }
+    body.left-hand #camera { order: 0; }
+    #control { border-left: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <span class="chip"><span id="connDot" class="dot"></span><span id="connText">未接続</span></span>
+    <span class="chip" id="modeChip">モード：-</span>
+    <span id="banner"></span>
+    <button id="handBtn">左右入替</button>
+    <button id="fsBtn">全画面</button>
+  </header>
+
+  <main>
+    <section id="camera">
+      <span>後方カメラ（次のステップで表示）</span>
+      <span class="label">後方</span>
+    </section>
+
+    <section id="control">
+      <div>
+        <div id="speed">
+          <span id="speedDir"></span>
+          <span id="speedValue">--</span>
+          <span id="speedUnit">km/h</span>
+        </div>
+        <div id="duty">出力 右 -- % / 左 -- %</div>
+      </div>
+
+      <div id="padWrap">
+        <div id="pad" class="disabled">
+          <div id="knob"></div>
+          <div id="padNote">中央の丸から操作</div>
+        </div>
+      </div>
+
+      <div id="buttons">
+        <button id="modeBtn" class="big"><div class="fill"></div>
+          <span>モード切替<small>2秒長押し</small></span></button>
+        <button id="stopBtn" class="big">停止</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="dialog">
+    <div class="box">
+      <h2 id="dialogTitle">切り替えますか？</h2>
+      <p id="dialogText"></p>
+      <div class="row">
+        <button id="cancelBtn" class="big">取消</button>
+        <button id="confirmBtn" class="big">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+<script>
+"use strict";
+
+// ================== 設定 ==================
+const SEND_INTERVAL_MS = 50;     // 指令の送信間隔
+const DEADZONE = 0.08;           // 中央付近の遊び
+const START_RADIUS = 0.35;       // パッド半径に対して、この内側でタッチを始めたときだけ操作開始
+const MODE_HOLD_MS = 2000;       // モード切替の長押し時間
+const STATUS_STALE_MS = 1000;    // この時間状態が届かなければ「通信不安定」
+
+const MODE_NAME = { gamepad: "ゲームパッド", tablet: "タブレット" };
+const $ = (id) => document.getElementById(id);
+
+// ================== 状態 ==================
+let ws = null;
+let status = null;
+let lastStatusAt = 0;
+let stick = { x: 0, y: 0 };
+let activePointer = null;
+
+// ================== 通信 ==================
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === "status") {
+      status = msg;
+      lastStatusAt = performance.now();
+      render();
+    } else if (msg.type === "msg") {
+      toast(msg.text, msg.ok);
+    }
+  };
+  ws.onclose = () => {
+    ws = null;
+    status = null;
+    releaseStick();
+    render();
+    setTimeout(connect, 1000);
+  };
+  ws.onerror = () => { try { ws.close(); } catch (e) {} };
+}
+
+function send(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+}
+
+// 指を離していても 0,0 を送り続ける（ラズパイ側はこれを生存確認に使う）
+setInterval(() => {
+  const s = canDrive() ? stick : { x: 0, y: 0 };
+  send({ type: "cmd", x: round(s.x), y: round(s.y) });
+}, SEND_INTERVAL_MS);
+
+function round(v) { return Math.round(v * 1000) / 1000; }
+
+// ================== ジョイスティック ==================
+const pad = $("pad"), knob = $("knob");
+
+function canDrive() {
+  return status && status.is_owner && status.mode === "tablet" && !status.pending &&
+         performance.now() - lastStatusAt < STATUS_STALE_MS;
+}
+
+function padGeometry() {
+  const r = pad.getBoundingClientRect();
+  const radius = r.width / 2;
+  return { cx: r.left + radius, cy: r.top + radius, radius, maxMove: radius - knob.offsetWidth / 2 };
+}
+
+function applyDeadzone(v) {
+  const a = Math.abs(v);
+  if (a < DEADZONE) return 0;
+  return Math.sign(v) * (a - DEADZONE) / (1 - DEADZONE);
+}
+
+function updateStick(clientX, clientY) {
+  const g = padGeometry();
+  let dx = clientX - g.cx, dy = clientY - g.cy;
+  const dist = Math.hypot(dx, dy);
+  if (dist > g.maxMove) { dx *= g.maxMove / dist; dy *= g.maxMove / dist; }
+  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  stick = { x: applyDeadzone(dx / g.maxMove), y: applyDeadzone(-dy / g.maxMove) };
+}
+
+function releaseStick() {
+  activePointer = null;
+  stick = { x: 0, y: 0 };
+  knob.style.transform = "translate(-50%, -50%)";
+  pad.classList.remove("active");
+}
+
+pad.addEventListener("pointerdown", (e) => {
+  if (activePointer !== null || !canDrive()) return;
+  const g = padGeometry();
+  // 誤操作防止：中央の丸の付近から触り始めたときだけ反応
+  if (Math.hypot(e.clientX - g.cx, e.clientY - g.cy) > g.radius * START_RADIUS) return;
+  activePointer = e.pointerId;
+  pad.setPointerCapture(e.pointerId);
+  pad.classList.add("active");
+  updateStick(e.clientX, e.clientY);
+});
+pad.addEventListener("pointermove", (e) => {
+  if (e.pointerId === activePointer) updateStick(e.clientX, e.clientY);
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  pad.addEventListener(type, (e) => { if (e.pointerId === activePointer) releaseStick(); });
+}
+// 画面が隠れたら（ホームボタン・通知など）必ず離したことにする
+document.addEventListener("visibilitychange", () => { if (document.hidden) releaseStick(); });
+window.addEventListener("blur", releaseStick);
+
+// ================== 停止ボタン ==================
+$("stopBtn").addEventListener("pointerdown", () => {
+  releaseStick();
+  send({ type: "stop" });
+});
+
+// ================== モード切替（長押し → 確定） ==================
+const modeBtn = $("modeBtn"), modeFill = modeBtn.querySelector(".fill");
+let holdStart = null, holdTimer = null;
+
+function holdTick() {
+  if (holdStart === null) return;
+  const p = Math.min(1, (performance.now() - holdStart) / MODE_HOLD_MS);
+  modeFill.style.width = `${p * 100}%`;
+  if (p >= 1) {
+    endHold();
+    if (status) {
+      const target = status.mode === "tablet" ? "gamepad" : "tablet";
+      send({ type: "mode_request", target });
+    }
+    return;
+  }
+  holdTimer = requestAnimationFrame(holdTick);
+}
+function endHold() {
+  holdStart = null;
+  cancelAnimationFrame(holdTimer);
+  modeFill.style.width = "0%";
+}
+modeBtn.addEventListener("pointerdown", (e) => {
+  if (!status || !status.is_owner) return;
+  modeBtn.setPointerCapture(e.pointerId);
+  holdStart = performance.now();
+  holdTick();
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  modeBtn.addEventListener(type, endHold);
+}
+
+$("confirmBtn").addEventListener("click", () => send({ type: "mode_confirm" }));
+$("cancelBtn").addEventListener("click", () => send({ type: "mode_cancel" }));
+
+// ================== 画面設定 ==================
+function setHand(left) {
+  document.body.classList.toggle("left-hand", left);
+  try { localStorage.setItem("leftHand", left ? "1" : "0"); } catch (e) {}
+}
+try { setHand(localStorage.getItem("leftHand") === "1"); } catch (e) {}
+$("handBtn").addEventListener("click", () => setHand(!document.body.classList.contains("left-hand")));
+$("fsBtn").addEventListener("click", () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+});
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+// ================== 表示 ==================
+let toastTimer = null;
+function toast(text, ok = true) {
+  const t = $("toast");
+  t.textContent = text;
+  t.classList.toggle("ng", !ok);
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2500);
+}
+
+function render() {
+  const connected = !!status;
+  const stale = connected && performance.now() - lastStatusAt > STATUS_STALE_MS;
+  $("connDot").classList.toggle("on", connected && !stale);
+  $("connText").textContent = !connected ? "未接続" : stale ? "通信不安定" : status.is_owner ? "接続中" : "閲覧のみ";
+
+  if (!connected) {
+    $("modeChip").textContent = "モード：-";
+    $("banner").textContent = "ラズパイに接続しています…";
+    $("speedValue").textContent = "--";
+    $("speedDir").textContent = "";
+    $("duty").textContent = "出力 右 -- % / 左 -- %";
+    pad.classList.add("disabled");
+    $("dialog").classList.remove("show");
+    return;
+  }
+
+  $("modeChip").textContent = `モード：${MODE_NAME[status.mode]}`;
+
+  // 速度：エンコーダがあれば km/h、なければ出力%
+  const useKmh = status.speed_kmh !== null && status.speed_kmh !== undefined;
+  const v = useKmh ? status.speed_kmh : status.speed_percent;
+  $("speedValue").textContent = Math.abs(v).toFixed(1);
+  $("speedUnit").textContent = useKmh ? "km/h" : "%";
+  $("speedDir").textContent = Math.abs(v) < 0.05 ? "停止" : v > 0 ? "前進" : "後退";
+  $("duty").textContent =
+    `出力 右 ${status.duty_right.toFixed(0)} % / 左 ${status.duty_left.toFixed(0)} %`;
+
+  // お知らせ欄
+  let banner = "";
+  if (status.fault) banner = `異常：${status.fault}`;
+  else if (!status.is_owner) banner = "別の端末が操作中です（閲覧のみ）";
+  else if (status.stop_reason) banner = status.stop_reason;
+  else if (status.mode !== "tablet") banner = "ゲームパッドモード中：タブレットでは停止のみ可能";
+  $("banner").textContent = banner;
+
+  const drive = canDrive();
+  pad.classList.toggle("disabled", !drive);
+  if (!drive && activePointer !== null) releaseStick();
+  $("padNote").textContent = drive ? "中央の丸から操作" :
+    status.mode !== "tablet" ? "ゲームパッドモード中" : "操作できません";
+
+  // 切替確認ダイアログ
+  const p = status.pending;
+  const showDialog = p && p.from === "tablet" && status.is_owner;
+  $("dialog").classList.toggle("show", !!showDialog);
+  if (showDialog) {
+    $("dialogTitle").textContent = `${MODE_NAME[p.to]}モードに切り替えますか？`;
+    $("dialogText").textContent = `残り ${Math.max(0, p.remaining).toFixed(0)} 秒で自動的に取り消されます`;
+  }
+}
+
+// 状態が途絶えたときの表示更新用
+setInterval(render, 250);
+
+connect();
+render();
+</script>
+</body>
+</html>
