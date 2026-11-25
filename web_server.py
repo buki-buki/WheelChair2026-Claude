@@ -133,6 +133,9 @@ class WebServer(threading.Thread):
       path = target.split("?", 1)[0]
       if path == "/ws" and headers.get("upgrade", "").lower() == "websocket":
         await self._websocket(reader, writer, headers)
+      elif method == "GET" and path == "/favicon.ico":
+        writer.write(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+        await writer.drain()
       elif method == "GET":
         await self._static(writer, path)
       else:

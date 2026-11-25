@@ -141,6 +141,8 @@ class ControlHub:
       if now - t > config.COMMAND_TIMEOUT:
         if not self._need_neutral:
           self._stop_reason = f"{MODE_NAME[self.mode]}からの通信が途絶えたため停止"
+        elif t == 0.0:
+          self._stop_reason = f"{MODE_NAME[self.mode]}が接続されていません"
         self._need_neutral = True
         return 0.0, 0.0
 
