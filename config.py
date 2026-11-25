@@ -58,3 +58,6 @@ NEUTRAL_THRESHOLD = 0.05  # |x|,|y| がこれ未満なら「中立」とみな�
 DEFAULT_MODE = "gamepad"     # 起動時のモード "gamepad" / "tablet"
 MODE_CONFIRM_WINDOW = 5.0    # 切替要求から確定操作までの猶予 [s]
 TABLET_LOST_TIMEOUT = 1.0    # この秒数タブレットから通信がなければ「未接続」とみなす
+
+# ゲームパッドでの切替操作：START を長押し → A で確定
+GAMEPAD_SWITCH_HOLD_SEC = 2.0
