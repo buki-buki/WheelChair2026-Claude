@@ -4,26 +4,38 @@
 """
 
 # ==================================================
-# GPIOピン（BCM番号）
+# GPIOピン（BCM番号）と配線の色
+#   色は旧コード（04_usb_drive_motor_daikeiseigyogo.py）のコメントの
+#   「ピン番号 ⇔ 色」の対応をそのまま引き継いでいる。
+#   旧コードでは白・黒の機能名（START/STOP と RUN/BRAKE）が逆に書かれていたが、
+#   正しいのは変数名の方なので、機能名だけを直している。
+#
+#   色 | 右輪(旧1輪) | 左輪(旧2輪) | 機能
+#   ---+-------------+-------------+---------------------------
+#   白 | GPIO18      | GPIO20      | START/STOP
+#   黒 | GPIO17      | GPIO21      | RUN/BRAKE
+#   灰 | GPIO24      | GPIO16      | CW/CCW（回転方向）
+#   緑 | GPIO12      | GPIO19      | 速度指令PWM
+#   赤 | GPIO5       | GPIO6       | SPEED-OUT（エンコーダ入力）
 # ==================================================
 # 右輪（旧コードの「1輪」）
-PIN_STARTSTOP_R = 18  # START/STOP
-PIN_RUNBRAKE_R  = 17  # RUN/BRAKE
-PIN_DIR_R       = 24  # CW/CCW（回転方向）
-PIN_PWM_R       = 12  # 速度指令PWM
+PIN_STARTSTOP_R = 18  # 白 START/STOP
+PIN_RUNBRAKE_R  = 17  # 黒 RUN/BRAKE
+PIN_DIR_R       = 24  # 灰 CW/CCW（回転方向）
+PIN_PWM_R       = 12  # 緑 速度指令PWM
 
 # 左輪（旧コードの「2輪」）
-PIN_STARTSTOP_L = 20  # START/STOP
-PIN_RUNBRAKE_L  = 21  # RUN/BRAKE
-PIN_DIR_L       = 16  # CW/CCW（回転方向）
-PIN_PWM_L       = 19  # 速度指令PWM
+PIN_STARTSTOP_L = 20  # 白 START/STOP
+PIN_RUNBRAKE_L  = 21  # 黒 RUN/BRAKE
+PIN_DIR_L       = 16  # 灰 CW/CCW（回転方向）
+PIN_PWM_L       = 19  # 緑 速度指令PWM
 
 PWM_FREQ_HZ = 1000
 
-# SPEED-OUT（旧コードでコメントアウトされていたピン。配線と合っているか要確認）
+# SPEED-OUT（エンコーダ入力）
 ENCODER_ENABLED = True
-PIN_SPEED_R = 5
-PIN_SPEED_L = 6
+PIN_SPEED_R = 5       # 赤 SPEED-OUT（右輪）
+PIN_SPEED_L = 6       # 赤 SPEED-OUT（左輪）
 
 # ==================================================
 # 車体・モーター
