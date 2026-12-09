@@ -39,8 +39,9 @@ class ControlHub:
     self._lock = threading.Lock()
     self.mode = Mode(config.DEFAULT_MODE)
 
-    # 入力元ごとの最新指令 (x, y, 受信時刻)
-    self._cmd = {m: (0.0, 0.0, 0.0) for m in Mode}
+    # 入力元ごとの最新指令 (x, y, 受信時刻, イネーブル)
+    #   イネーブル：ゲームパッドは LT＋RT を両方押している間だけ True。タブレットは常に True
+    self._cmd = {m: (0.0, 0.0, 0.0, False) for m in Mode}
 
     # 起動直後・モード切替直後・通信途絶後は、スティックが中立に戻るまで動かさない
     self._need_neutral = True
@@ -56,9 +57,10 @@ class ControlHub:
   # ================================================
   # 入力元から呼ぶもの
   # ================================================
-  def update_command(self, source: Mode, x: float, y: float):
+  def update_command(self, source: Mode, x: float, y: float, enabled: bool = True):
+    """enabled=False の間は止める（イネーブルスイッチ）。押し直したあとも中立に戻すまで動かさない"""
     with self._lock:
-      self._cmd[source] = (_clamp(x), _clamp(y), time.monotonic())
+      self._cmd[source] = (_clamp(x), _clamp(y), time.monotonic(), bool(enabled))
 
   def request_mode_change(self, source: Mode, target: Mode) -> tuple[bool, str]:
     """切替の1段階目（長押し完了時に呼ぶ）"""
@@ -135,7 +137,7 @@ class ControlHub:
     with self._lock:
       now = time.monotonic()
       self._expire_pending_locked(now)
-      x, y, t = self._cmd[self.mode]
+      x, y, t, enabled = self._cmd[self.mode]
 
       # ウォッチドッグ：操作中の入力元から指令が途絶えたら停止
       if now - t > config.COMMAND_TIMEOUT:
@@ -143,6 +145,16 @@ class ControlHub:
           self._stop_reason = f"{MODE_NAME[self.mode]}からの通信が途絶えたため停止"
         elif t == 0.0:
           self._stop_reason = f"{MODE_NAME[self.mode]}が接続されていません"
+        self._need_neutral = True
+        return 0.0, 0.0
+
+      # イネーブル：離されたら即停止。押し直しても、スティックを中立に戻すまで動かさない
+      # （中立の確認はイネーブルを押している間だけ行う）
+      if not enabled:
+        if not self._need_neutral:
+          self._stop_reason = "イネーブル（LT＋RT）が離されたため停止"
+        elif self._stop_reason is None:
+          self._stop_reason = "LT＋RT を押しながら操作してください"
         self._need_neutral = True
         return 0.0, 0.0
 
@@ -194,6 +206,7 @@ class ControlHub:
         "speed_kmh": None if self._speed is None else round(self._speed, 2),
         "tablet_connected": self._connected_locked(Mode.TABLET, now),
         "gamepad_connected": self._connected_locked(Mode.GAMEPAD, now),
+        "gamepad_enabled": self._connected_locked(Mode.GAMEPAD, now) and self._cmd[Mode.GAMEPAD][3],
         "fault": self.fault,
       }
 
@@ -207,7 +220,7 @@ class ControlHub:
     r, l = self._duty
     if r != 0 or l != 0:
       return False
-    x, y, t = self._cmd[self.mode]
+    x, y, t, _ = self._cmd[self.mode]
     if now - t > config.COMMAND_TIMEOUT:
       return True
     return abs(x) < config.NEUTRAL_THRESHOLD and abs(y) < config.NEUTRAL_THRESHOLD

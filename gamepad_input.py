@@ -2,6 +2,8 @@
 
 - ゲームパッドが無くても起動できる（2秒ごとに接続を再試行）
 - 途中で抜けたら指令が止まる → ControlHub のウォッチドッグで停止
+- イネーブル：LT（刻印7）と RT（刻印8）を両手で同時に押している間だけ走行できる。
+  どちらかを離すと即停止し、押し直してもスティックを中立に戻すまで動かない
 - モード切替：START を長押し（GAMEPAD_SWITCH_HOLD_SEC 秒）→ A で確定
 """
 
@@ -22,6 +24,7 @@ class GamepadInput:
     self._hold_start = None
     self._hold_fired = False
     self._prev_a = False
+    self._prev_enabled = False
 
   def _connect(self):
     try:
@@ -36,6 +39,7 @@ class GamepadInput:
   def _disconnect(self):
     print("[gamepad] 切断されました")
     self.gp = None
+    self._prev_enabled = False
     try:
       pygame.joystick.quit()
     except Exception:
@@ -60,7 +64,11 @@ class GamepadInput:
       self._disconnect()
       return
 
-    self.hub.update_command(Mode.GAMEPAD, state.left_stick.x, state.left_stick.y)
+    enabled = state.buttons[Button.LT] and state.buttons[Button.RT]
+    if enabled != self._prev_enabled:
+      print(f"[gamepad] イネーブル {'ON' if enabled else 'OFF'}")
+      self._prev_enabled = enabled
+    self.hub.update_command(Mode.GAMEPAD, state.left_stick.x, state.left_stick.y, enabled)
     self._handle_mode_buttons(state.buttons, now)
 
   def _handle_mode_buttons(self, buttons, now: float):

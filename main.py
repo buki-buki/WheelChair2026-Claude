@@ -59,7 +59,8 @@ def _print_status(hub: ControlHub):
            else f"{s['speed_percent']:+6.1f}%")
   line = (f"[{MODE_NAME[Mode(s['mode'])]}] 速度 {speed} "
           f"(右 {s['duty_right']:+6.1f} / 左 {s['duty_left']:+6.1f}) "
-          f"pad:{'○' if s['gamepad_connected'] else '×'} "
+          f"pad:{'○' if s['gamepad_connected'] else '×'}"
+          f"{'(EN)' if s['gamepad_enabled'] else ''} "
           f"tab:{'○' if s['tablet_connected'] else '×'}")
   if s["pending"]:
     line += f" 切替待ち→{s['pending']['to']} 残り{s['pending']['remaining']}s"
