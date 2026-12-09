@@ -13,7 +13,9 @@
 ## プログラム
 - ラズパイ上の場所：/home/admin/Desktop/Claude_WebControl（正本。USBメモリ版は使っていない）
 - リポジトリ直下のファイルはラズパイ上の正本のコピー。ラズパイで変更したらここにも反映する
-- 起動：`python3 main.py`（仮想環境は使わない。python ではなく python3）
+- 自動起動：ラズパイ起動時に crontab（`@reboot sleep 10 && .../run.sh`）で main.py が立ち上がる。出力は /home/admin/wheelchair.log（日時付き、状態が変わったときだけ）
+- 手動起動：`python3 main.py`（仮想環境は使わない。python ではなく python3）。**先に自動起動分を止める**（`pkill -f main.py` → `pgrep -af main.py` で確認）。2つ動くと同じモーター端子を同時に操作して危険
+- main.py が動いているかは `pgrep -af main.py`、ログは `tail -f /home/admin/wheelchair.log`
 - 主なファイル：config.py（設定値）、motor.py、control.py、web_server.py、static/index.html、encoder.py、gamepad_input.py、camera.py（後方カメラ配信、ポート8001）
 
 ## 安全のルール（必ず守る）
