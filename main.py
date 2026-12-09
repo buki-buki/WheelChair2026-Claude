@@ -35,6 +35,20 @@ def _make_encoders():
     return None
 
 
+def _start_camera():
+  """後方カメラの映像配信。失敗しても走行はできるようにする"""
+  if not getattr(config, "CAMERA_ENABLED", False):
+    return None
+  try:
+    from camera import Camera
+    cam = Camera()
+    cam.start()
+    return cam
+  except Exception as e:
+    print("[camera] 起動に失敗しました（走行はできます）:", e)
+    return None
+
+
 def _raise_interrupt(signum, frame):
   raise KeyboardInterrupt
 
@@ -76,6 +90,7 @@ def main():
 
   loop.start()
   web.start()
+  camera = _start_camera()
   last_print = 0.0
   try:
     while loop.is_alive():
@@ -103,6 +118,12 @@ def main():
       for enc in encoders:
         enc.close()
     GPIO.cleanup()
+    # カメラはモーターを止め終わってから片付ける（失敗しても停止処理には影響させない）
+    if camera:
+      try:
+        camera.stop()
+      except Exception as e:
+        print("[camera] 停止時のエラー:", e)
     print("Exit")
 
 

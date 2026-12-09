@@ -52,6 +52,18 @@ WEB_PORT = 8000
 WEB_CLIENT_TIMEOUT = 2.0   # タブレットから何も届かなくなったら接続を切る秒数
 
 # ==================================================
+# 後方カメラ（Buffalo BSW505MBK / USB）
+#   映像は http://<ラズパイのIP>:8001/stream.mjpg で配信（制御用の8000番とは別）
+# ==================================================
+CAMERA_ENABLED = True
+# 挿す順番で /dev/video の番号が変わっても大丈夫なように、固定名で指定する
+CAMERA_DEVICE = "/dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._USB_2.0_Camera_SN0001-video-index0"
+CAMERA_SIZE = "640x480"    # 640x480 で約24KB/フレーム。1280x720 だと約2.5倍の通信量
+CAMERA_FPS = 15            # 5 / 10 / 15 / 20 / 30 から選ぶ
+CAMERA_PORT = 8001
+CAMERA_MAX_CLIENTS = 2     # 同時に映像を見られる端末数
+
+# ==================================================
 # 操作量 → Duty 変換（旧コードの行列 b = [[70, 30], [-70, 30]] と同じ）
 #   右 =  FORWARD_GAIN*y - TURN_GAIN*x
 #   左 = -FORWARD_GAIN*y - TURN_GAIN*x   （左は取り付けが逆向きなので符号反転）
