@@ -14,6 +14,9 @@
   {"type": "msg", "ok": bool, "text": "..."}                         操作への返答
 
 操作できるのは1台だけ（最初につないだ端末）。その端末が切れたら、次に指令を送ってきた端末が引き継ぐ。
+
+端末が切れたときは、原因（ページを閉じた / Wi-Fi 切断 / 電波が届かない / Wi-Fi は生きている）を
+推定してコンソールに出し、次に接続した端末にも知らせる（wifi_diag.py）。推定は記録用で、停止は原因によらず行う。
 """
 
 import asyncio
@@ -27,6 +30,7 @@ import threading
 from pathlib import Path
 
 import config
+import wifi_diag
 from control import ControlHub, Mode
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -96,6 +100,7 @@ class WebServer(threading.Thread):
     self._loop = None
     self._stop_event = None
     self._owner = None  # 操作権を持つ _Client
+    self._last_disconnect = None  # 操作中の端末が最後に切れたときの原因（次に接続した端末へ知らせる）
     self.ready = threading.Event()
 
   # ---- スレッド制御 ----
@@ -181,36 +186,69 @@ class WebServer(threading.Thread):
     await writer.drain()
 
     client = _Client(writer)
+    peer = writer.get_extra_info("peername")
+    ip = peer[0] if peer else "?"
     if self._owner is None:
       self._take_ownership(client)
-    print(f"[web] 端末{client.id} 接続（{'操作' if self._owner is client else '閲覧のみ'}）")
+    print(f"[web] 端末{client.id}（{ip}）接続（{'操作' if self._owner is client else '閲覧のみ'}）")
+
+    loop = asyncio.get_running_loop()
+    # 切断原因の推定に使う MAC アドレス（接続中に調べておく。失敗しても操作には影響しない）
+    mac_task = loop.run_in_executor(None, wifi_diag.mac_of, ip)
 
     sender = asyncio.create_task(self._status_sender(client))
+    end = "wifi"   # 切れ方："closed" = タブレットが自分で閉じた / "wifi" = 届かなくなった・途切れた
     try:
       while True:
         # 一定時間何も届かなければ、Wi-Fiが切れたとみなして接続を閉じる
         opcode, data = await asyncio.wait_for(_read_frame(reader), config.WEB_CLIENT_TIMEOUT)
         if opcode == 0x8:      # close
           writer.write(_encode_frame(0x8, b""))
+          end = "closed"
           break
         if opcode == 0x9:      # ping
           writer.write(_encode_frame(0xA, data))
         elif opcode == 0x1:    # text
           self._on_message(client, data)
         await writer.drain()
-    except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError, ValueError):
+    except ValueError:
+      end = "bad"
+    except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError):
       pass
     finally:
       client.closed = True
       sender.cancel()
-      if self._owner is client:
+      was_owner = self._owner is client
+      if was_owner:
         self._owner = None
         self.hub.update_command(Mode.TABLET, 0.0, 0.0)
-      print(f"[web] 端末{client.id} 切断")
+
+    # ここから下は記録だけ（停止の処理は上で済んでいる）
+    try:
+      if end == "closed":
+        cause = "タブレットが接続を閉じました（ページを閉じた・再読み込みした）"
+      elif end == "bad":
+        cause = "不正なデータを受信したため切断しました"
+      else:
+        mac = await mac_task
+        cause = await loop.run_in_executor(None, wifi_diag.diagnose, mac)
+    except Exception as e:
+      cause = f"不明（判定中にエラー：{e!r}）"
+    print(f"[web] 端末{client.id}（{ip}）切断：{cause}")
+    if was_owner and end != "closed":
+      if self._owner is not None:
+        # 判定している間に、別の端末がもう操作権を引き継いでいた
+        self._owner.send_json({"type": "msg", "ok": False, "text": f"前回の切断：{cause}"})
+      else:
+        self._last_disconnect = cause
 
   def _take_ownership(self, client: _Client):
     self._owner = client
     self.hub.require_neutral(Mode.TABLET, "タブレットが接続されました：スティックは中央から操作してください")
+    # 前回、操作中の端末が切れていたら、その原因を新しく操作する端末に知らせる
+    if self._last_disconnect is not None:
+      client.send_json({"type": "msg", "ok": False, "text": f"前回の切断：{self._last_disconnect}"})
+      self._last_disconnect = None
 
   async def _status_sender(self, client: _Client):
     try:

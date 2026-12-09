@@ -145,6 +145,23 @@
   #toast.show { opacity: 1; }
   #toast.ng { background: #5a2a2c; }
 
+  /* 通信切断の警告：下のボタン（停止など）は押せるように、タッチは素通りさせる */
+  #linkAlert {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: min(640px, 92vw); padding: 22px 26px; border-radius: 16px; z-index: 15;
+    background: rgba(150, 18, 22, .94); border: 3px solid var(--danger); color: #fff;
+    text-align: center; pointer-events: none; display: none;
+    box-shadow: 0 10px 40px rgba(0,0,0,.6);
+  }
+  #linkAlert.show { display: block; }
+  #linkAlert h2 { margin: 0 0 10px; font-size: 30px; }
+  #linkAlert p { margin: 6px 0; font-size: 17px; line-height: 1.5; }
+  #linkAlert .guide { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.35); font-weight: 700; }
+  body.link-lost::after {
+    content: ""; position: fixed; inset: 0; border: 6px solid var(--danger);
+    pointer-events: none; z-index: 14;
+  }
+
   /* 縦向きのとき */
   @media (orientation: portrait) {
     main, body.left-hand main { grid-template-columns: 1fr; grid-template-rows: 38% 1fr; }
@@ -207,6 +224,12 @@
 
   <div id="toast"></div>
 
+  <div id="linkAlert" role="alert">
+    <h2 id="linkTitle"></h2>
+    <p id="linkDetail"></p>
+    <p id="linkGuide" class="guide"></p>
+  </div>
+
 <script>
 "use strict";
 
@@ -230,11 +253,14 @@ let activePointer = null;
 // ================== 通信 ==================
 function connect() {
   ws = new WebSocket(`ws://${location.host}/ws`);
+  // 先に「回復しました」を出し、そのあと届くラズパイからの「前回の切断：…」で上書きされるようにする
+  ws.onopen = () => renderLink();
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === "status") {
       status = msg;
       lastStatusAt = performance.now();
+      lastKnown = { mode: msg.mode, is_owner: msg.is_owner };
       render();
     } else if (msg.type === "msg") {
       toast(msg.text, msg.ok);
@@ -245,6 +271,7 @@ function connect() {
     status = null;
     releaseStick();
     render();
+    renderLink();
     setTimeout(connect, 1000);
   };
   ws.onerror = () => { try { ws.close(); } catch (e) {} };
@@ -387,8 +414,9 @@ function toast(text, ok = true) {
 function render() {
   const connected = !!status;
   const stale = connected && performance.now() - lastStatusAt > STATUS_STALE_MS;
-  $("connDot").classList.toggle("on", connected && !stale);
-  $("connText").textContent = !connected ? "未接続" : stale ? "通信不安定" : status.is_owner ? "接続中" : "閲覧のみ";
+  $("connDot").classList.toggle("on", connected && !stale && navigator.onLine);
+  $("connText").textContent = !navigator.onLine ? "Wi-Fi切断" : !connected ? "未接続" :
+    stale ? "通信不安定" : status.is_owner ? "接続中" : "閲覧のみ";
 
   if (!connected) {
     $("modeChip").textContent = "モード：-";
@@ -543,7 +571,73 @@ function renderCamera() {
 }
 
 // 状態が途絶えたときの表示更新用
-setInterval(() => { render(); renderCamera(); }, 250);
+// ================== 通信切断の警告 ==================
+// 原因をタブレット側で見分けて表示する。切替は自動では行わない（操縦者が持ち替えを判断する）
+//   wifi   : タブレットの Wi-Fi 自体が切れている（navigator.onLine）
+//   server : Wi-Fi はあるがラズパイに接続できない（別の Wi-Fi・プログラム停止など）
+//   noresp : 接続はあるがラズパイから状態が届かない
+const LINK_SHOW_DELAY_MS = 1000;  // server/noresp はこの時間続いたら表示（起動直後のちらつき防止）
+const LINK_NORESP_MS = 3000;      // 状態がこの時間届かなければ「応答なし」
+const VIBRATE_EVERY_MS = 10000;   // 警告中に振動を繰り返す間隔
+
+let lastKnown = null;             // 切れる直前の状態（モード・操作権）
+let linkRaw = null, linkRawSince = 0, linkShown = null, lastVibrateAt = 0;
+
+function linkState() {
+  if (!navigator.onLine) return "wifi";
+  if (!ws || ws.readyState !== WebSocket.OPEN) return "server";
+  if (lastStatusAt > 0 && performance.now() - lastStatusAt > LINK_NORESP_MS) return "noresp";
+  return null;
+}
+
+const LINK_TEXT = {
+  wifi:   ["Wi-Fi が切れました", "タブレットの Wi-Fi が切れています。ラズパイの Wi-Fi につながっているか確認してください。"],
+  server: ["ラズパイに接続できません", "Wi-Fi はつながっています。別の Wi-Fi につながっていないか、ラズパイのプログラムが動いているか確認してください。"],
+  noresp: ["ラズパイから応答がありません", "通信が途切れています。"],
+};
+
+function linkGuide() {
+  if (lastKnown && lastKnown.mode === "gamepad") return "ゲームパッドモード中：ゲームパッドでの操作には影響ありません";
+  if (lastKnown && lastKnown.is_owner) {
+    return "車椅子は自動で停止します（止まらない場合は電源を切ってください）。" +
+           "ゲームパッドで操作する場合：START を2秒長押し → A で切替、LT＋RT を押しながら操作";
+  }
+  return "タブレットからは操作できません";
+}
+
+function vibrate() {
+  try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch (e) {}
+}
+
+function renderLink() {
+  const s = linkState();
+  const now = performance.now();
+  if (s !== linkRaw) { linkRaw = s; linkRawSince = now; }
+  const show = s !== null && (s === "wifi" || now - linkRawSince >= LINK_SHOW_DELAY_MS) ? s : null;
+
+  if (show === null) {
+    if (linkShown !== null) toast("接続が回復しました");
+    linkShown = null;
+    $("linkAlert").classList.remove("show");
+    document.body.classList.remove("link-lost");
+    return;
+  }
+  if (show !== linkShown || now - lastVibrateAt >= VIBRATE_EVERY_MS) {
+    vibrate();
+    lastVibrateAt = now;
+  }
+  linkShown = show;
+  $("linkTitle").textContent = LINK_TEXT[show][0];
+  $("linkDetail").textContent = LINK_TEXT[show][1];
+  $("linkGuide").textContent = linkGuide();
+  $("linkAlert").classList.add("show");
+  document.body.classList.add("link-lost");
+}
+
+window.addEventListener("offline", () => { render(); renderLink(); });
+window.addEventListener("online", () => { render(); renderLink(); });
+
+setInterval(() => { render(); renderCamera(); renderLink(); }, 250);
 cameraLoop();
 
 connect();
