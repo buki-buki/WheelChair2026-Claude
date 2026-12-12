@@ -10,6 +10,8 @@
 #    （ノートPCと LAN ケーブルで直結して保守するため）
 # 3. main.py を systemd のサービス（wheelchair.service）として登録し、crontab の自動起動をやめる。
 #    admin がパスワードなしでこのサービスの start / stop / restart だけできるようにする
+# 4. システムの記録（journal）を再起動しても残るようにする（突然の再起動の原因を追うため）
+# 5. アクセスポイントの暗号を WPA2（CCMP）だけにする（TKIP の鍵の配り直しで10分ごとに切れていたため）
 
 set -eu
 
@@ -88,5 +90,35 @@ visudo -cf "$tmp" >/dev/null
 install -o root -g root -m 0440 "$tmp" /etc/sudoers.d/wheelchair-service
 rm -f "$tmp"
 echo "[3] サービス: 登録しました（次の起動から systemd で立ち上がります）"
+
+# ---------- 4. システムの記録（journal）を再起動で消さない ----------
+#   突然の再起動（電源の瞬断など）があったとき、その前に何が起きていたかを追えるようにする。
+#   SD カードを使いすぎないよう、最大 100MB に抑える
+mkdir -p /etc/systemd/journald.conf.d /var/log/journal
+cat > /etc/systemd/journald.conf.d/wheelchair.conf <<'EOF2'
+[Journal]
+Storage=persistent
+SystemMaxUse=100M
+EOF2
+systemd-tmpfiles --create --prefix /var/log/journal >/dev/null 2>&1 || true
+systemctl restart systemd-journald
+echo "[4] システムの記録: 再起動しても残るようにしました（最大100MB）"
+
+# ---------- 5. アクセスポイントの暗号を WPA2（AES/CCMP）だけにする ----------
+#   未指定だと WPA/TKIP 混在になり、10分ごとのグループ鍵の配り直し（TKIP）に失敗して
+#   アクセスポイントがタブレットを切断していた（タブレット側の記録は reason=2）。
+#   切断のたびに車椅子が止まるので、CCMP のみにする
+AP="WheelchairAP"
+if [ "$(nmcli -g 802-11-wireless-security.proto,802-11-wireless-security.pairwise,802-11-wireless-security.group con show "$AP" 2>/dev/null | tr '\n' ' ')" = "rsn ccmp ccmp " ]; then
+  echo "[5] Wi-Fi の暗号: 設定済み"
+elif nmcli -t -f NAME con show | grep -qx "$AP"; then
+  nmcli con mod "$AP" 802-11-wireless-security.proto rsn \
+    802-11-wireless-security.pairwise ccmp 802-11-wireless-security.group ccmp
+  # 張り直すとタブレットはいったん切れる（数秒でつなぎ直す）
+  nmcli con up "$AP" >/dev/null 2>&1 || true
+  echo "[5] Wi-Fi の暗号: WPA2（CCMP）のみにしました"
+else
+  echo "[5] Wi-Fi の暗号: 接続「$AP」が見つからないので変更しませんでした"
+fi
 
 echo "完了"
