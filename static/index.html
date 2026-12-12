@@ -157,6 +157,18 @@
   #linkAlert h2 { margin: 0 0 10px; font-size: 30px; }
   #linkAlert p { margin: 6px 0; font-size: 17px; line-height: 1.5; }
   #linkAlert .guide { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.35); font-weight: 700; }
+  /* 回復の表示：次に画面に触れる（操作を始める）まで出し続ける */
+  #linkOk {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: min(640px, 92vw); padding: 20px 26px; border-radius: 16px; z-index: 15;
+    background: rgba(18, 92, 52, .94); border: 3px solid var(--ok); color: #fff;
+    text-align: center; pointer-events: none; display: none;
+    box-shadow: 0 10px 40px rgba(0,0,0,.6);
+  }
+  #linkOk.show { display: block; }
+  #linkOk h2 { margin: 0 0 8px; font-size: 28px; }
+  #linkOk p { margin: 6px 0; font-size: 17px; line-height: 1.5; }
+  #linkOk .hint { margin-top: 12px; font-size: 15px; opacity: .85; }
   body.link-lost::after {
     content: ""; position: fixed; inset: 0; border: 6px solid var(--danger);
     pointer-events: none; z-index: 14;
@@ -230,6 +242,14 @@
     <p id="linkGuide" class="guide"></p>
   </div>
 
+  <div id="linkOk" role="status">
+    <h2>接続が回復しました</h2>
+    <p id="linkOkWhat"></p>
+    <p id="linkOkLast"></p>
+    <p id="linkOkGuide"></p>
+    <p class="hint">画面に触れると消えます</p>
+  </div>
+
 <script>
 "use strict";
 
@@ -267,7 +287,12 @@ function connect() {
       lastKnown = { mode: msg.mode, is_owner: msg.is_owner };
       render();
     } else if (msg.type === "msg") {
-      toast(msg.text, msg.ok);
+      // 「前回の切断：…」は、回復の表示に並べて、次に操作するまで残す
+      if (msg.text.startsWith("前回の切断") && $("linkOk").classList.contains("show")) {
+        $("linkOkLast").textContent = msg.text;
+      } else {
+        toast(msg.text, msg.ok);
+      }
     }
   };
   ws.onclose = () => {
@@ -582,10 +607,45 @@ function renderCamera() {
 //   noresp : 接続はあるがラズパイから状態が届かない
 const LINK_SHOW_DELAY_MS = 1000;  // server/noresp はこの時間続いたら表示（起動直後のちらつき防止）
 const LINK_NORESP_MS = 3000;      // 状態がこの時間届かなければ「応答なし」
-const VIBRATE_EVERY_MS = 10000;   // 警告中に振動を繰り返す間隔
+const ALARM_EVERY_MS = 3000;      // 警告中に警告音（と振動）を繰り返す間隔
 
 let lastKnown = null;             // 切れる直前の状態（モード・操作権）
-let linkRaw = null, linkRawSince = 0, linkShown = null, lastVibrateAt = 0;
+let linkRaw = null, linkRawSince = 0, linkShown = null, lastAlarmAt = 0;
+let lostKind = null, lostSince = 0; // 今回の切断で出した警告の種類と、出し始めた時刻
+
+// ---- 警告音 ----
+// OPPO Pad SE には振動の部品がないので音で知らせる。音はブラウザ内で作る（音声ファイル不要）。
+// Chrome は画面に一度触れるまで音を出させないので、最初のタッチで鳴らせる状態にしておく
+// （操作するには必ずスティックに触れるので、走行中は鳴らせる状態になっている）
+let audioCtx = null;
+function unlockAudio() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+  } catch (e) {}
+}
+document.addEventListener("pointerdown", unlockAudio, true);
+
+// pattern: [周波数Hz, 長さs, 次までの間s] の並び
+function beep(pattern) {
+  if (!audioCtx || audioCtx.state !== "running") return;
+  let t = audioCtx.currentTime + 0.02;
+  for (const [freq, dur, gap] of pattern) {
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.type = "square";
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
+    gain.gain.setValueAtTime(0.25, t + dur - 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.01);
+    t += dur + gap;
+  }
+}
+const SOUND_ALARM = [[880, .18, .07], [660, .18, .07], [880, .18, .07], [660, .18, 0]];  // 切断中
+const SOUND_OK = [[660, .12, .05], [990, .22, 0]];                                     // 回復
 
 function linkState() {
   if (!navigator.onLine) return "wifi";
@@ -600,40 +660,70 @@ const LINK_TEXT = {
   noresp: ["ラズパイから応答がありません", "通信が途切れています。"],
 };
 
-function linkGuide() {
-  if (lastKnown && lastKnown.mode === "gamepad") return "ゲームパッドモード中：ゲームパッドでの操作には影響ありません";
+// wifi のときはタブレット側だけの問題なので、ゲームパッドは今までどおり使える。
+// server / noresp のときは、ラズパイのプログラムが止まっている可能性があり、その場合はゲームパッドも使えない
+// （タブレットからは「別の Wi-Fi につながっている」のか「プログラムが止まった」のか区別できない）
+function linkGuide(kind) {
+  const piMayBeDown = kind !== "wifi";
+  if (lastKnown && lastKnown.mode === "gamepad") {
+    return piMayBeDown
+      ? "ゲームパッドモード中：ラズパイのプログラムが止まっている場合は、ゲームパッドでも操作できません"
+      : "ゲームパッドモード中：ゲームパッドでの操作には影響ありません";
+  }
   if (lastKnown && lastKnown.is_owner) {
     return "車椅子は自動で停止します（止まらない場合は電源を切ってください）。" +
-           "ゲームパッドで操作する場合：START を2秒長押し → A で切替、LT＋RT を押しながら操作";
+           "ゲームパッドで操作する場合：START を2秒長押し → A で切替、LT＋RT を押しながら操作" +
+           (piMayBeDown ? "（ラズパイのプログラムが止まっている場合は、ゲームパッドも使えません）" : "");
   }
   return "タブレットからは操作できません";
 }
 
-function vibrate() {
+function alarm() {
+  beep(SOUND_ALARM);
   try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch (e) {}
+}
+
+function hideLinkOk() { $("linkOk").classList.remove("show"); }
+// 次に画面に触れたら（＝操作を始めたら）回復の表示を消す
+document.addEventListener("pointerdown", hideLinkOk, true);
+
+function showLinkOk() {
+  const secs = Math.round((performance.now() - lostSince) / 1000);
+  $("linkOkWhat").textContent = `${LINK_TEXT[lostKind][0]}（約${secs}秒）`;
+  $("linkOkLast").textContent = "";
+  $("linkOkGuide").textContent =
+    status && status.mode === "tablet" && status.is_owner ? "スティックは中央から触り始めてください" : "";
+  $("linkOk").classList.add("show");
+  beep(SOUND_OK);
 }
 
 function renderLink() {
   const s = linkState();
   const now = performance.now();
   if (s !== linkRaw) { linkRaw = s; linkRawSince = now; }
-  const show = s !== null && (s === "wifi" || now - linkRawSince >= LINK_SHOW_DELAY_MS) ? s : null;
+  // 表示までの待ち時間の間は、前の表示を続ける
+  // （Wi-Fi が戻った直後はまだラズパイにつながっていないので、そこで「回復」としない）
+  const show = s === null ? null
+    : (s === "wifi" || now - linkRawSince >= LINK_SHOW_DELAY_MS) ? s : linkShown;
 
   if (show === null) {
-    if (linkShown !== null) toast("接続が回復しました");
+    if (linkShown !== null) showLinkOk();
     linkShown = null;
+    lostKind = null;
     $("linkAlert").classList.remove("show");
     document.body.classList.remove("link-lost");
     return;
   }
-  if (show !== linkShown || now - lastVibrateAt >= VIBRATE_EVERY_MS) {
-    vibrate();
-    lastVibrateAt = now;
+  hideLinkOk();
+  if (lostKind === null) { lostKind = show; lostSince = now; }
+  if (show !== linkShown || now - lastAlarmAt >= ALARM_EVERY_MS) {
+    alarm();
+    lastAlarmAt = now;
   }
   linkShown = show;
   $("linkTitle").textContent = LINK_TEXT[show][0];
   $("linkDetail").textContent = LINK_TEXT[show][1];
-  $("linkGuide").textContent = linkGuide();
+  $("linkGuide").textContent = linkGuide(show);
   $("linkAlert").classList.add("show");
   document.body.classList.add("link-lost");
 }
