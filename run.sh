@@ -1,7 +1,7 @@
 #!/bin/sh
-# ラズパイ起動時に main.py を自動で立ち上げる（crontab の @reboot から呼ぶ）
-#   crontab -e で次の1行を登録する:
-#   @reboot sleep 10 && /home/admin/Desktop/Claude_WebControl/run.sh
+# main.py をログファイルに書き出しながら起動する
+#   ラズパイ起動時は systemd のサービス（wheelchair.service）から呼ばれる。
+#   起動・停止は sudo systemctl start / stop / restart wheelchair
 #
 # 出力は /home/admin/wheelchair.log に日時付きで追記する。
 # 10MB を超えていたら起動時に wheelchair.log.1 に回す（1世代だけ残す）。

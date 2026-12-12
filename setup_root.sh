@@ -8,6 +8,8 @@
 #     接続してきたタブレットやノートPCの時刻を使う）
 # 2. 有線LAN（有線接続 1）を、DHCP なしでも落ちない「リンクローカル」にする
 #    （ノートPCと LAN ケーブルで直結して保守するため）
+# 3. main.py を systemd のサービス（wheelchair.service）として登録し、crontab の自動起動をやめる。
+#    admin がパスワードなしでこのサービスの start / stop / restart だけできるようにする
 
 set -eu
 
@@ -49,12 +51,42 @@ echo "[1] 時刻合わせ: 設定しました"
 
 # ---------- 2. 有線LAN ----------
 CON="有線接続 1"
-if nmcli -t -f NAME con show | grep -qx "$CON"; then
+if [ "$(nmcli -g ipv4.method con show "$CON" 2>/dev/null)" = "link-local" ]; then
+  # 設定済みなら触らない（有線を張り直すと、有線経由の SSH が切れてこのスクリプトも止まるため）
+  echo "[2] 有線LAN: 設定済み"
+elif nmcli -t -f NAME con show | grep -qx "$CON"; then
   nmcli con mod "$CON" ipv4.method link-local ipv6.method link-local connection.autoconnect yes
   nmcli con up "$CON" >/dev/null 2>&1 || true
   echo "[2] 有線LAN: リンクローカルに設定しました"
 else
   echo "[2] 有線LAN: 接続「$CON」が見つからないので変更しませんでした"
 fi
+
+# ---------- 3. main.py を systemd のサービスにする ----------
+#   ここでは登録（起動時に立ち上がる設定）だけ行い、今は起動しない。
+#   今動いている main.py を止めてサービスに切り替えるのは、人が確認してから行う
+DIR=/home/admin/Desktop/Claude_WebControl
+install -o root -g root -m 0644 "$DIR/wheelchair.service" /etc/systemd/system/wheelchair.service
+chmod 0755 "$DIR/run.sh"
+systemctl daemon-reload
+systemctl enable wheelchair.service >/dev/null 2>&1
+
+# 二重起動を防ぐため、以前の自動起動（crontab の @reboot 行）を消す
+if crontab -u admin -l 2>/dev/null | grep -q 'Claude_WebControl/run.sh'; then
+  crontab -u admin -l | grep -v 'Claude_WebControl/run.sh' | crontab -u admin -
+  echo "[3] crontab の自動起動行を削除しました（今動いている main.py はそのまま）"
+fi
+
+# admin がパスワードなしで、このサービスの起動・停止・再起動だけできるようにする
+tmp=$(mktemp)
+{
+  for a in start stop restart; do
+    echo "admin ALL=(root) NOPASSWD: /usr/bin/systemctl $a wheelchair, /usr/bin/systemctl $a wheelchair.service"
+  done
+} > "$tmp"
+visudo -cf "$tmp" >/dev/null
+install -o root -g root -m 0440 "$tmp" /etc/sudoers.d/wheelchair-service
+rm -f "$tmp"
+echo "[3] サービス: 登録しました（次の起動から systemd で立ち上がります）"
 
 echo "完了"

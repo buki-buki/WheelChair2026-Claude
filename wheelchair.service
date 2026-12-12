@@ -1,0 +1,37 @@
+# 電動車椅子の制御プログラム（main.py）を動かす systemd サービス
+#   置き場所: /etc/systemd/system/wheelchair.service（setup_root.sh が置く）
+#
+#   状態を見る : systemctl status wheelchair
+#   止める     : sudo systemctl stop wheelchair
+#   起動する   : sudo systemctl start wheelchair
+#   再起動する : sudo systemctl restart wheelchair
+#   ログ       : tail -f /home/admin/wheelchair.log
+#   （start / stop / restart は admin ならパスワードなしで実行できる）
+#
+# 安全について
+#   - systemd が管理するのは常に1つだけ。手動で python3 main.py を動かす前に必ず止めること
+#     （2つ動くと同じモーター端子を同時に操作して危険）
+#   - 異常終了したときだけ3秒後に起動し直す。起動直後は「中立待ち」から始まり、
+#     タブレット／ゲームパッドからの新しい指令が来るまでモーターは回らない
+#   - 2分間に5回落ちたら、それ以上は起動し直さない（壊れたまま繰り返さない）
+#   - 停止は SIGTERM。main.py は finally でモーターを止めてから終わる
+
+[Unit]
+Description=Wheelchair control (main.py)
+After=network.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=admin
+WorkingDirectory=/home/admin/Desktop/Claude_WebControl
+# run.sh がログファイルへの書き出しと、大きくなったときの切り替えを行う
+ExecStart=/home/admin/Desktop/Claude_WebControl/run.sh
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target
