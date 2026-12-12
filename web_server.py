@@ -8,6 +8,7 @@
   {"type": "stop"}                          停止ボタン
   {"type": "mode_request", "target": "gamepad" | "tablet"}
   {"type": "mode_confirm"} / {"type": "mode_cancel"}
+  {"type": "time", "epoch_ms": <端末の現在時刻>}   接続時。ラズパイの時計合わせに使う（操作権を持つ端末のみ）
 
 ラズパイ → タブレット（JSON）
   {"type": "status", ...ControlHub.get_status(), "is_owner": bool}   100msごと
@@ -30,6 +31,7 @@ import threading
 from pathlib import Path
 
 import config
+import timesync
 import wifi_diag
 from control import ControlHub, Mode
 
@@ -302,3 +304,6 @@ class WebServer(threading.Thread):
     elif kind == "mode_cancel":
       self.hub.cancel_mode_change(Mode.TABLET)
       client.send_json({"type": "msg", "ok": True, "text": "切替を取り消しました"})
+    elif kind == "time":
+      # 操作権を持つ端末の時刻で、ラズパイの時計を合わせる（コマンド実行に時間がかかるので別スレッド）
+      self._loop.run_in_executor(None, timesync.apply, msg.get("epoch_ms"), f"端末{client.id}")

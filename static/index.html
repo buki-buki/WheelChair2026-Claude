@@ -254,7 +254,11 @@ let activePointer = null;
 function connect() {
   ws = new WebSocket(`ws://${location.host}/ws`);
   // 先に「回復しました」を出し、そのあと届くラズパイからの「前回の切断：…」で上書きされるようにする
-  ws.onopen = () => renderLink();
+  ws.onopen = () => {
+    renderLink();
+    // ラズパイには時計用の電池がないので、タブレットの時刻を送って合わせてもらう
+    send({ type: "time", epoch_ms: Date.now() });
+  };
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === "status") {

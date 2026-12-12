@@ -8,7 +8,9 @@
 ## ラズパイへの接続
 - `ssh wheelchair`（admin@<IP>、ポート2222、鍵認証）
 - 作業中はラズパイをノートPCのホットスポットに接続している
-- 普段はラズパイがアクセスポイント（接続名 WheelchairAP、SSID Wheelcair-Pi、IP 192.168.4.1）
+- 普段はラズパイがアクセスポイント（接続名 WheelchairAP、SSID Wheelchair-Pi、IP 192.168.4.1）
+- アクセスポイントのままでも、LAN ケーブルでノートPCと直結すれば `ssh wheelchair-lan`（IPv6 リンクローカル）で入れる。ラズパイの有線はリンクローカル設定（setup_root.sh）
+- ラズパイには時計用電池がない。時刻は接続したタブレットの時刻で自動で合わせる（timesync.py）。ノートPCから合わせるとき：`ssh wheelchair-lan "sudo -n /usr/local/sbin/wheelchair-settime $(date +%s)"`（Git Bash）
 
 ## プログラム
 - ラズパイ上の場所：/home/admin/Desktop/Claude_WebControl（正本。USBメモリ版は使っていない）

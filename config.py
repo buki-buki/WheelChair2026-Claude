@@ -55,6 +55,10 @@ WEB_CLIENT_TIMEOUT = 2.0   # タブレットから何も届かなくなったら
 WIFI_INTERFACE = "wlan0"
 WIFI_INACTIVE_MS = 1500    # この時間タブレットと電波のやり取りがなければ「電波が届いていない」
 
+# 時刻合わせ（ラズパイには時計用電池がないため、接続したタブレットの時刻を使う。timesync.py）
+TIME_SYNC_ENABLED = True
+TIME_SYNC_THRESHOLD_SEC = 2.0   # ずれがこの秒数未満なら合わせない
+
 # ==================================================
 # 後方カメラ（Buffalo BSW505MBK / USB）
 #   映像は http://<ラズパイのIP>:8001/stream.mjpg で配信（制御用の8000番とは別）
