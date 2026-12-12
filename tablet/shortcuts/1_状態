@@ -1,0 +1,4 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Termux:Widget のボタン（~/.shortcuts/ に置く）。ラズパイの操作メニュー（tablet_menu.sh）を呼ぶ
+ssh -t wheelchair status
+read -r -p "Enter で閉じます"

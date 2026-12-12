@@ -18,6 +18,7 @@
 - 自動起動：systemd のサービス `wheelchair.service`（wheelchair.service → run.sh → main.py）。ラズパイ起動時に立ち上がり、異常終了したら3秒後に起動し直す（2分に5回まで）。出力は /home/admin/wheelchair.log（日時付き、状態が変わったときだけ）。crontab は使っていない
 - 操作：`systemctl status wheelchair`、`sudo systemctl stop / start / restart wheelchair`（admin はパスワード不要）
 - 手動起動：`python3 main.py`（仮想環境は使わない。python ではなく python3）。**先にサービスを止める**（`sudo systemctl stop wheelchair` → `pgrep -af main.py` で確認）。2つ動くと同じモーター端子を同時に操作して危険
+- タブレット（Termux）からは `ssh wheelchair` で操作メニュー（tablet_menu.sh：状態・ログ・再起動・停止・起動）だけ使える。タブレットの鍵は authorized_keys の command= で制限（add_tablet_key.sh で登録）
 - main.py が動いているかは `pgrep -af main.py`、ログは `tail -f /home/admin/wheelchair.log`
 - 主なファイル：config.py（設定値）、motor.py、control.py、web_server.py、static/index.html、encoder.py、gamepad_input.py、camera.py（後方カメラ配信、ポート8001）
 

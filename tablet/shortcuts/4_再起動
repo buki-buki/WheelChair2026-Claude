@@ -1,0 +1,5 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Termux:Widget のボタン（~/.shortcuts/ に置く）。ラズパイの操作メニュー（tablet_menu.sh）を呼ぶ
+# ラズパイ側で「モーターが回る可能性があります。よいですか（y/N）」と確認する
+ssh -t wheelchair restart
+read -r -p "Enter で閉じます"

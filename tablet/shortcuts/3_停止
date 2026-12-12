@@ -1,0 +1,5 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Termux:Widget のボタン（~/.shortcuts/ に置く）。ラズパイの操作メニュー（tablet_menu.sh）を呼ぶ
+# 確認なしですぐ止める（止める操作は待たせない）
+ssh -t wheelchair stop
+read -r -p "Enter で閉じます"
