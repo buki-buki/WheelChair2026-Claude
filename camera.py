@@ -10,6 +10,7 @@
 単体テスト（モーターは動かない）: python3 camera.py
 """
 
+import os
 import subprocess
 import threading
 import time
@@ -35,6 +36,8 @@ class Camera:
     self._proc = None
     self._stop = threading.Event()
     self._server = None
+    self._missing = False     # カメラが見つからないことを表示済み
+    self._quiet = False       # 映像が取れない状態が続いていて、エラーの表示を止めている
 
   # ---- 起動・停止 ----
   def start(self):
@@ -92,6 +95,16 @@ class Camera:
         self._cond.wait_for(lambda: self._clients > 0 or self._stop.is_set())
       if self._stop.is_set():
         break
+      # カメラが挿さっていないときは ffmpeg を起動しない（挿されるまで静かに待つ）
+      if not os.path.exists(config.CAMERA_DEVICE):
+        if not self._missing:
+          print("[camera] カメラが見つかりません（挿されるまで待ちます）")
+          self._missing = True
+        self._stop.wait(_RETRY_DELAY)
+        continue
+      if self._missing:
+        print("[camera] カメラが見つかりました")
+        self._missing = False
       try:
         self._run_ffmpeg()
       except Exception as e:
@@ -115,7 +128,9 @@ class Camera:
     threading.Thread(target=self._log_stderr, args=(proc,), name="CameraStderr", daemon=True).start()
     with self._cond:
       self._last_frame_at = time.monotonic()
-    print("[camera] 取り込み開始")
+    got_frame = False
+    if not self._quiet:
+      print("[camera] 取り込み開始")
 
     out = proc.stdout
     while not self._stop.is_set():
@@ -149,12 +164,22 @@ class Camera:
         self._seq += 1
         self._last_frame_at = time.monotonic()
         self._cond.notify_all()
-    print(f"[camera] ffmpeg が終了しました（終了コード {proc.poll()}）。カメラの接続を確認してください")
+      if not got_frame:
+        got_frame = True
+        if self._quiet:
+          print("[camera] 映像を受信しました（回復）")
+          self._quiet = False
+    if not self._quiet:
+      print(f"[camera] ffmpeg が終了しました（終了コード {proc.poll()}）。カメラの接続を確認してください")
+    if not got_frame and not self._quiet:
+      # 1枚も取れずに終わった：やり直しのたびに同じエラーでログが埋まらないよう、回復するまで黙る
+      print("[camera] 映像が取れません。回復するまでエラーの表示を止めます")
+      self._quiet = True
 
   def _log_stderr(self, proc):
     for line in proc.stderr:
       text = line.decode("utf-8", "replace").strip()
-      if text:
+      if text and not self._quiet:
         print("[camera][ffmpeg]", text)
 
   def _stall_watch(self):
@@ -166,7 +191,8 @@ class Camera:
       with self._cond:
         stalled = time.monotonic() - self._last_frame_at > _FRAME_TIMEOUT
       if stalled:
-        print("[camera] 映像が届かないので ffmpeg を再起動します")
+        if not self._quiet:
+          print("[camera] 映像が届かないので ffmpeg を再起動します")
         self._kill_proc()
 
   def _kill_proc(self):
