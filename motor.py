@@ -26,6 +26,7 @@ class Wheel:
     self.pin_startstop = pin_startstop
     self.pin_runbrake = pin_runbrake
     self.pin_dir = pin_dir
+    self.pin_pwm = pin_pwm
 
     for pin in (pin_startstop, pin_runbrake, pin_dir):
       GPIO.setup(pin, GPIO.OUT, initial=OFF)
@@ -108,10 +109,16 @@ class Wheel:
 
   # ------------------------------------------------
   def close(self):
-    """終了処理：止めてからPWMを止める"""
+    """終了処理：止めてからPWMを止める
+
+    ピンは出力のまま（START/STOP・RUN/BRAKE・CW/CCW = OFF、PWM = LOW）残す。
+    GPIO.cleanup() で入力に戻すと、配線の状態しだいでドライバが ON と受け取るおそれがあるため
+    """
     try:
       self.brake()
       GPIO.output(self.pin_startstop, OFF)
+      GPIO.output(self.pin_dir, OFF)
       self._pwm.stop()
+      GPIO.output(self.pin_pwm, GPIO.LOW)
     except Exception:
       pass

@@ -12,6 +12,9 @@
 #    admin がパスワードなしでこのサービスの start / stop / restart だけできるようにする
 # 4. システムの記録（journal）を再起動しても残るようにする（突然の再起動の原因を追うため）
 # 5. アクセスポイントの暗号を WPA2（CCMP）だけにする（TKIP の鍵の配り直しで10分ごとに切れていたため）
+# 6. 電源を入れた直後から、モーター用のピンを停止状態（START/RUN/DIR=HIGH、PWM=LOW）にする
+#    （main.py が動き出すまでの数十秒間、ピンが入力のままだとブレーキが外れるおそれがあるため）。
+#    反映されるのは次にラズパイを起動したとき
 
 set -eu
 
@@ -69,7 +72,7 @@ fi
 #   今動いている main.py を止めてサービスに切り替えるのは、人が確認してから行う
 DIR=/home/admin/Desktop/Claude_WebControl
 install -o root -g root -m 0644 "$DIR/wheelchair.service" /etc/systemd/system/wheelchair.service
-chmod 0755 "$DIR/run.sh"
+chmod 0755 "$DIR/run.sh" "$DIR/safe_pins.sh"
 systemctl daemon-reload
 systemctl enable wheelchair.service >/dev/null 2>&1
 
@@ -119,6 +122,29 @@ elif nmcli -t -f NAME con show | grep -qx "$AP"; then
   echo "[5] Wi-Fi の暗号: WPA2（CCMP）のみにしました"
 else
   echo "[5] Wi-Fi の暗号: 接続「$AP」が見つからないので変更しませんでした"
+fi
+
+# ---------- 6. 起動直後からモーター用のピンを停止状態にする ----------
+#   ラズパイ4の GPIO17・18・20・21 などは、電源を入れた直後は「入力・プルダウン（LOW 寄り）」。
+#   ドライバの入力は逆論理（LOW = ON）なので、main.py が動き出すまでの間に
+#   ドライバが「運転・ブレーキ解除」と受け取るおそれがある。
+#   起動の最初（Linux より前）にファームウェアが gpio= の行どおり出力にするので、
+#   電源投入から1〜2秒で停止状態になる。番号は config.py・safe_pins.sh と合わせること
+CFG=/boot/firmware/config.txt
+MARK="# wheelchair: モーター用ピンを起動直後から停止状態に（setup_root.sh の 6）"
+if grep -qF "$MARK" "$CFG"; then
+  echo "[6] 起動直後のピン: 設定済み"
+else
+  cp -p "$CFG" "$CFG.bak_wheelchair_$(date +%Y%m%d%H%M%S)"
+  {
+    echo ""
+    echo "[all]"
+    echo "$MARK"
+    echo "gpio=16,17,18,20,21,24=op,dh"
+    echo "gpio=12,19=op,dl"
+  } >> "$CFG"
+  sync
+  echo "[6] 起動直後のピン: 設定しました（次にラズパイを起動したときから有効）"
 fi
 
 echo "完了"

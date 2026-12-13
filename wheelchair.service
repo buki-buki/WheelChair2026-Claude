@@ -15,6 +15,9 @@
 #     タブレット／ゲームパッドからの新しい指令が来るまでモーターは回らない
 #   - 2分間に5回落ちたら、それ以上は起動し直さない（壊れたまま繰り返さない）
 #   - 停止は SIGTERM。main.py は finally でモーターを止めてから終わる
+#   - main.py がどんな終わり方をしても（異常終了・kill -9 を含む）、直後に safe_pins.sh が
+#     モーター用のピンを停止状態（START/RUN=HIGH、PWM=LOW）にする。
+#     起動し直すまでの3秒間や、止めたままの間も、ブレーキがかかった状態を保つ
 
 [Unit]
 Description=Wheelchair control (main.py)
@@ -28,6 +31,7 @@ User=admin
 WorkingDirectory=/home/admin/Desktop/Claude_WebControl
 # run.sh がログファイルへの書き出しと、大きくなったときの切り替えを行う
 ExecStart=/home/admin/Desktop/Claude_WebControl/run.sh
+ExecStopPost=/home/admin/Desktop/Claude_WebControl/safe_pins.sh
 Restart=on-failure
 RestartSec=3
 KillSignal=SIGTERM

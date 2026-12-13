@@ -176,7 +176,10 @@ def main():
     if encoders:
       for enc in encoders:
         enc.close()
-    GPIO.cleanup()
+      GPIO.cleanup([config.PIN_SPEED_R, config.PIN_SPEED_L])
+    # モーター用のピンは cleanup しない（入力に戻すとドライバが ON と受け取るおそれがある）。
+    # Wheel.close() で停止状態（START/RUN=HIGH、PWM=LOW）にした出力のまま終わる。
+    # サービスで動かしているときは、終了直後に safe_pins.sh も同じ状態にする
     # カメラはモーターを止め終わってから片付ける（失敗しても停止処理には影響させない）
     if camera:
       try:
